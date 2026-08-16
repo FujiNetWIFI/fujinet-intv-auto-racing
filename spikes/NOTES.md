@@ -250,6 +250,26 @@ det run started fuzzing keypad events during the race screen:
   above, triggered by a network stall).  The resync repaired it and 2,200+
   ticks then ran verified-clean, which is exactly the safety net's job.
 
+## The residual leak, fully characterized (M7-M9 evidence)
+
+Intermittent single CRC mismatch (2 of ~6 rig runs, always the first CRC
+after a race-phase transition), self-repaired by the resync at the
+quiescent phase.  Probe evidence (LS_CKSUM-breakpoint dumps on both rig
+consoles): byte-identical sim through tick 256, then by tick 320 one
+console sits in phase 3 (crash/hold, clock stopped at 17) while the other
+is still phase 0 (clock 18) -- a phase transition fired one slow-tick
+apart.  With identical state + identical inputs, the transition decision
+must read non-sim state; the same signature as the det-mode
+restart-after-stall leak ($030D-class real-frame sound/stack cells).
+Suspect: the crash/finish paths call EXEC sound entries whose X_SFX_OK
+gate ($0149, SFX busy -- real-frame timed) returns via R4 (skip) vs R5
+(play); if any game call site placed logic behind that gate, stall-shifted
+SFX state changes sim flow.  Follow-up fix: find the game's gated sound
+JSRs in the dis, and wrap them (patch map) with a shim that makes the
+gate deterministic.  Until then: at most one sub-second resync freeze
+around a race start/crash/finish under network jitter -- the safety net's
+job, and the m4 gate proves that path end to end.
+
 ## Open risks
 
 1. VBLANK-dance/tick-boundary coherence (above, §2) — M5 det + M7 rig catch.
