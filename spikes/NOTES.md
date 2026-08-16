@@ -34,7 +34,8 @@ entry 1: $511E interval $0001   every pass  = 20 Hz, 50 ms tick
 entry 2: $51B7 interval $000F   every 15    = 1.33 Hz, 751 ms  -- ARMED, not one-shot
 ```
 
-- The pass is 3 frames ($0103 = 3, per PORTING.md §2.1 — re-measure at M1).
+- The pass is 3 frames — **measured** on this cart at M1 (2026-08-16):
+  §2.1 recipe, `m 100 8` → `$0102 = 3, $0103 = 3`. 20 passes/second.
 - MASTER_TICK must reproduce BOTH entries at their cadences; the /15
   countdown (`SLOW_CNT`) is sim state and must freeze during stalls.
 - No calls to $181E/$1831/$1838/$1844 anywhere → no ARM_AUX_SHIM analogue,
