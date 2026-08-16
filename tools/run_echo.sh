@@ -6,7 +6,7 @@ BUILD=build
 JZINTV="${JZINTV:-$HOME/Workspace/jzintv-20200712-src/bin/jzintv}"
 FN_BOIP="${FN_BOIP:-localhost:9995}"
 
-PARK=$(awk '/ ECHO_PARK$/ { sub(/^0+/, "", $1); print $1 }' "$BUILD/baseball_echo.sym")
+PARK=$(awk '/ ECHO_PARK$/ { sub(/^0+/, "", $1); print $1 }' "$BUILD/autorace_echo.sym")
 [ -n "$PARK" ] || { echo "ECHO_PARK not in sym file" >&2; exit 1; }
 
 python3 tools/latency_probe_server.py 9101 > "$BUILD/echo_server.log" 2>&1 &
@@ -24,7 +24,7 @@ SCR="$BUILD/echo.scr"
 
 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
     timeout 120 "$JZINTV" -d --script="$SCR" --fujinet="$FN_BOIP" \
-    -e rom/exec.bin -g rom/grom.bin "$BUILD/baseball_echo.bin" \
+    -e rom/exec.bin -g rom/grom.bin "$BUILD/autorace_echo.bin" \
     > "$BUILD/echo_run.out" 2>&1 || true
 
 echo "--- echo server log:"

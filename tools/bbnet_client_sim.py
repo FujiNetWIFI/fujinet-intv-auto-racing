@@ -41,7 +41,7 @@ class Cli:
 
 def main():
     srv = subprocess.Popen(
-        [sys.executable, "server/bbnet_server.py", "--port", str(PORT)],
+        [sys.executable, "server/intv_relay_server.py", "--port", str(PORT)],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     try:
         time.sleep(0.4)

@@ -1,16 +1,16 @@
 #!/bin/sh
 # M2/M3 headless integration: netplay console (jzintv --fujinet against the
-# live fujinet-pc BOIP) + bbnet server + scripted ghost opponent.
+# live fujinet-pc BOIP) + relay server + scripted ghost opponent.
 # The ghost JOINs the console, so no controller input is needed.
 set -e
 BUILD=build
 JZINTV="${JZINTV:-$HOME/Workspace/jzintv-20200712-src/bin/jzintv}"
 FN_BOIP="${FN_BOIP:-localhost:9995}"
 
-python3 server/bbnet_server.py --port 9100 > "$BUILD/m2_server.log" 2>&1 &
+python3 server/intv_relay_server.py --port 9101 > "$BUILD/m2_server.log" 2>&1 &
 SRV=$!
 sleep 0.5
-python3 tools/ghost_peer.py --port 9100 --want-ticks 300 \
+python3 tools/ghost_peer.py --port 9101 --want-ticks 300 \
     > "$BUILD/m2_ghost.log" 2>&1 &
 GHOST=$!
 trap 'kill $SRV 2>/dev/null; kill $GHOST 2>/dev/null' EXIT
@@ -24,7 +24,7 @@ SCR="$BUILD/m2.scr"
 
 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
     timeout 100 "$JZINTV" -d --script="$SCR" --fujinet="$FN_BOIP" \
-    -e rom/exec.bin -g rom/grom.bin "$BUILD/baseball_net.bin" \
+    -e rom/exec.bin -g rom/grom.bin "$BUILD/autorace_net.bin" \
     > "$BUILD/m2_run.out" 2>&1 || true
 
 wait $GHOST && GRC=0 || GRC=$?
