@@ -13,13 +13,13 @@ sleep 0.5
 python3 tools/ghost_peer.py --port 9101 --want-ticks 300 \
     > "$BUILD/m2_ghost.log" 2>&1 &
 GHOST=$!
-trap 'kill $SRV 2>/dev/null; kill $GHOST 2>/dev/null' EXIT
+trap 'kill $SRV 2>/dev/null || true; kill $GHOST 2>/dev/null || true' EXIT
 
 SCR="$BUILD/m2.scr"
 {
     printf 'b 14D5\nr 10000000\ng 7 14D7\nn 14D5\n'    # skip title wait
     printf 'r 60000000\n'                               # ~65s of session+play
-    printf 'm 8000 20\nm 8050 30\nq\n'                  # state + session cells
+    printf 'm 8108 2\nm 8160 8\nq\n'                    # tick + role/active cells
 } > "$SCR"
 
 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
@@ -27,9 +27,10 @@ SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
     -e rom/exec.bin -g rom/grom.bin "$BUILD/autorace_net.bin" \
     > "$BUILD/m2_run.out" 2>&1 || true
 
-wait $GHOST && GRC=0 || GRC=$?
+wait $GHOST 2>/dev/null || true
+grep -q "GHOST PASS" "$BUILD/m2_ghost.log" && GRC=0 || GRC=1
 echo "--- ghost:"; cat "$BUILD/m2_ghost.log"
 echo "--- server tail:"; tail -6 "$BUILD/m2_server.log"
-echo "--- console cells (8060=role 8061=d 8062=active 8063=dropped; 8008/9=tick):"
-grep -E '^80[0-7][0-9A-F]:' "$BUILD/m2_run.out" | head -8
+echo "--- console cells (8108/9=tick; 8160=role 8161=d 8162=active 8163=dropped):"
+grep -E '^81[0-6][0-9A-F]:' "$BUILD/m2_run.out" | head -8
 exit $GRC

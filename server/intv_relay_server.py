@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Baseball netplay matchmaking + relay server.
+"""Intellivision netplay matchmaking + relay server (Auto Racing instance).
 
 Single-file, stdlib-only, selectors-based non-blocking TCP (the FujiRealm
 hybrid_server.py pattern).  Clients are Intellivision consoles connecting
@@ -18,7 +18,7 @@ Types:
     C->S  $04 JOIN       name(ASCII)
     S->C  $05 START      role(1: 0=host/left ctrl, 1=guest/right) seed_lo
                          seed_hi delay(1) opponent(8, NUL-padded)
-    C<->C $06 INPUT      tick_lo tick_hi input(1)          (relayed verbatim)
+    C<->C $06 INPUT      tick_lo tick_hi in11F(1) inKP(1)  (relayed verbatim)
     C<->C $07 CRC        tick_lo tick_hi crc_lo crc_hi     (relayed + logged)
     C<->C $08 STATE      chunk data                        (relayed)
     C<->C $09 RESYNC     tick_lo tick_hi                   (relayed)
@@ -36,7 +36,7 @@ import threading
 import time
 import urllib.request
 
-log = logging.getLogger("bbnet")
+log = logging.getLogger("intvnet")
 
 T_HELLO, T_LIST, T_LOBBY, T_JOIN, T_START = 0x01, 0x02, 0x03, 0x04, 0x05
 T_INPUT, T_CRC, T_STATE, T_RESYNC = 0x06, 0x07, 0x08, 0x09
@@ -374,12 +374,13 @@ class LobbyPublisher:
     once per second, so connection churn can never fan out into unbounded
     threads or overlapping requests."""
 
-    def __init__(self, base_url, serverurl, client_url, appkey, region="us"):
+    def __init__(self, base_url, serverurl, client_url, appkey, region="us",
+                 game_name="Auto Racing", server_name="Auto Racing Netplay"):
         self.base_url = base_url.rstrip("/")
         self.payload = {
-            "game": "Baseball",
+            "game": game_name,
             "appkey": appkey,
-            "server": "Baseball Netplay",
+            "server": server_name,
             "region": region,
             "serverurl": serverurl,
             "status": "online",
@@ -440,19 +441,23 @@ class LobbyPublisher:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--port", type=int, default=9100)
+    ap.add_argument("--port", type=int, default=9101)
+    ap.add_argument("--game-name", default="Auto Racing",
+                    help="game name for the FujiNet Lobby registration")
+    ap.add_argument("--server-name", default="Auto Racing Netplay",
+                    help="server name for the FujiNet Lobby registration")
     ap.add_argument("--delay", type=int, default=DEFAULT_DELAY,
                     help="lockstep input delay in game ticks")
     ap.add_argument("--debug", action="store_true")
     ap.add_argument("--lobby-enabled", action="store_true",
                     help="register with the FujiNet Lobby")
     ap.add_argument("--lobby-url", default="https://lobby.fujinet.online")
-    ap.add_argument("--lobby-serverurl", default="TCP://localhost:9100/",
+    ap.add_argument("--lobby-serverurl", default="TCP://localhost:9101/",
                     help="public endpoint clients should use")
     ap.add_argument("--lobby-client-url", default="",
                     help="TNFS path of the client ROM for Lobby boot")
     ap.add_argument("--lobby-appkey", type=int, default=0,
-                    help="Lobby-assigned appkey id for Baseball")
+                    help="Lobby-assigned appkey id for this game")
     args = ap.parse_args()
     logging.basicConfig(
         level=logging.DEBUG if args.debug else logging.INFO,
@@ -460,7 +465,9 @@ def main():
     lobby = None
     if args.lobby_enabled:
         lobby = LobbyPublisher(args.lobby_url, args.lobby_serverurl,
-                               args.lobby_client_url, args.lobby_appkey)
+                               args.lobby_client_url, args.lobby_appkey,
+                               game_name=args.game_name,
+                               server_name=args.server_name)
         lobby.update(0)
     try:
         Server(args.port, args.delay, lobby).run()

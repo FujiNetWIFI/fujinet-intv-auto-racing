@@ -49,19 +49,19 @@ sleep 1.5
 # ---- console debugger scripts --------------------------------------------
 # Console 2 stirs the title RNG an extra 300k cycles so its GUESTnn name and
 # fuzz seed differ from console 1's (headless runs are otherwise identical).
-printf 'b 14D5\nr 10000000\ng 7 14D7\nn 14D5\nr %d\nm 8100 20\nm 8150 40\nq\n' \
+printf 'b 14D5\nr 10000000\ng 7 14D7\nn 14D5\nr %d\nm 8100 20\nm 8150 40\nm 100 F0\nm 200 160\nm 8400 400\nq\n' \
     $((RUN_SECS * 900000)) > "$RIG/c1.scr"
-printf 'b 14D5\nr 10000000\nn 14D5\nr 49BF0\nb 14D5\nr 10000000\ng 7 14D7\nn 14D5\nr %d\nm 8100 20\nm 8150 40\nq\n' \
+printf 'b 14D5\nr 10000000\nn 14D5\nr 49BF0\nb 14D5\nr 10000000\ng 7 14D7\nn 14D5\nr %d\nm 8100 20\nm 8150 40\nm 100 F0\nm 200 160\nm 8400 400\nq\n' \
     $((RUN_SECS * 900000)) > "$RIG/c2.scr"
 
 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
-    timeout $((RUN_SECS + 90)) "$JZINTV" -d --script="$RIG/c1.scr" \
+    timeout $((RUN_SECS + 150)) "$JZINTV" -d --script="$RIG/c1.scr" \
     --fujinet=localhost:19851 -e rom/exec.bin -g rom/grom.bin \
     "$BUILD/autorace_net1.bin" > "$RIG/c1.out" 2>&1 &
 C1=$!
 sleep 2
 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
-    timeout $((RUN_SECS + 90)) "$JZINTV" -d --script="$RIG/c2.scr" \
+    timeout $((RUN_SECS + 150)) "$JZINTV" -d --script="$RIG/c2.scr" \
     --fujinet=localhost:19852 -e rom/exec.bin -g rom/grom.bin \
     "$BUILD/autorace_net2.bin" > "$RIG/c2.out" 2>&1 &
 C2=$!

@@ -239,7 +239,7 @@ REC_CAPTURE:
         SWAP    R1,     1
         ADD     TICK_LO, R1
         CMPI    #768,   R1
-        BGE     @@rc_out
+        BGE     @@rec_done
         SLL     R1,     2
         ADDI    #$9000, R1
         MOVR    R1,     R4
@@ -251,7 +251,7 @@ REC_CAPTURE:
         MVO@    R0,     R4
         MVI     EXEC_KP_R, R0
         MVO@    R0,     R4
-@@rc_out:
+@@rec_done:
         MOVR    R5,     R7
 
 ; ---------------------------------------------------------------------------

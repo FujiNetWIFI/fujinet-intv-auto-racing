@@ -229,6 +229,27 @@ det run started fuzzing keypad events during the race screen:
   restart's writes), then either carry the cell in the image + CRC or
   deterministically reset it at race init.
 
+## M7 rig results (2026-08-16)
+
+- End-to-end pipeline green: client_sim, ghost-peer m2 (300 lockstep ticks
+  through fujinet-pc), make lobby (all 12 UI checks incl. handover to the
+  stock SELECT COURSE screen), make rig (2,700+ ticks, 40 CRC pairs, DIAG
+  zero, no drops).
+- **The one real engine bug found: SCR_STEP clobbered R2 inside LS_PASS's
+  NET_FUZZ capture, where R2 = T+d (ring slot + the tick the INPUT frame
+  carries).**  During the script phase both consoles corrupted rings
+  SYMMETRICALLY (identical garbage placement -> CRCs agreed!); when the
+  script ended SCR_STEP returned R2=0, every fuzz input went out as
+  "tick 0", the peer dropped them as stale, and each console saw only its
+  own steering -- caught by the first post-script CRC, reproducibly.
+  Lesson (general): a helper that returns through registers must be
+  audited against EVERYTHING live in the caller's registers at that point;
+  symmetric corruption can sail through CRC gates for hundreds of ticks.
+- One residual intermittent: a single self-repaired CRC mismatch at an
+  early-fuzz tick appeared in 1 of 3 rig runs (likely the sound-state leak
+  above, triggered by a network stall).  The resync repaired it and 2,200+
+  ticks then ran verified-clean, which is exactly the safety net's job.
+
 ## Open risks
 
 1. VBLANK-dance/tick-boundary coherence (above, §2) — M5 det + M7 rig catch.

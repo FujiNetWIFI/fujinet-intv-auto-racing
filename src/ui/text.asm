@@ -1,19 +1,18 @@
 ; Minimal BACKTAB text output for the netplay screens (pre-game context:
-; EXEC main loop not running, ISR alive, color-stack mode).  GROM font,
-; card = (ascii - 32) << 3 | color.
+; EXEC main loop not running, ISR alive).  This cart runs the STIC in
+; FOREGROUND/BACKGROUND mode ($500E = 1), not colour stack: the card word
+; is gr# in bits 3-8 (GROM cards 0-63 only -> ASCII 32-95, so keep every
+; string UPPERCASE), fg colour in bits 0-2, and bits 9/10/12/13 are
+; BACKGROUND colour bits -- leave them 0 for black.  (In the Baseball
+; engine bit 13 was an fg-colour bit that nuked the colour stack; here it
+; would just tint the background.)  card = ((ascii-32) AND $3F) << 3 | fg.
 ;
 ; UI_COLOR selects the foreground colour for the next print; UI_CLS resets it
 ; to white so every screen starts from a known state.
-;
-; Colours 0-7 ONLY -- bits 0-2 of the card word.  The upper half of the
-; palette needs bits 12/13, and in this game's colour-stack setup setting
-; bit 13 turns the rest of the screen into black-on-magenta (tried it:
-; the whole list area went).  The game itself never leaves 0-7 either --
-; its scoreboard paints VSTR red (2) and HOME blue (1).
 
 C_BLACK         EQU     0               ; dimmed / unavailable
-C_BLUE          EQU     1               ; home team (1978 manual p.4, and the
-C_RED           EQU     2               ;  colours the scoreboard uses)
+C_BLUE          EQU     1
+C_RED           EQU     2
 C_YELLOW        EQU     6
 C_WHITE         EQU     7
 
@@ -45,6 +44,7 @@ UI_PRINT:
         TSTR    R0
         BEQ     @@ui_pd
         SUBI    #32,    R0
+        ANDI    #$3F,   R0              ; GROM cards 0-63 (fg/bg mode)
         SLL     R0,     2
         SLL     R0,     1
         XORR    R1,     R0
@@ -69,6 +69,7 @@ UI_PRINTN:
         TSTR    R0
         BEQ     @@ui_nd
         SUBI    #32,    R0
+        ANDI    #$3F,   R0              ; GROM cards 0-63 (fg/bg mode)
         SLL     R0,     2
         SLL     R0,     1
         XORR    R1,     R0

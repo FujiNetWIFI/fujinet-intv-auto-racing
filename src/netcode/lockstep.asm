@@ -81,10 +81,16 @@ LS_PASS:
         ; column, the guest the right, so the two consoles complete the
         ; menus together (course 1, cars 1/2, both enters) -- then
         ; pseudo-random input seeded per console from boot entropy.
+        ; SCR_STEP clobbers R1/R2 -- and R2 here is T+d, the ring slot AND
+        ; the tick the INPUT frame carries.  Losing it sent every fuzz-era
+        ; input as "tick 0" (dropped as stale by the peer), which is how
+        ; the first rig desynced at the first post-script CRC.
+        PSHR    R2
         JSR     R5,     SCR_STEP        ; R2 = row addr, 0 when done
-        TSTR    R2
-        BEQ     @@lf_fz
         MOVR    R2,     R4
+        PULR    R2                      ; T+d restored
+        TSTR    R4
+        BEQ     @@lf_fz
         INCR    R4                      ; -> Ldec column
         ADD     NET_ROLE, R4            ; role 1 reads Rdec / Rkp
         MVI@    R4,     R0

@@ -39,6 +39,11 @@ SES_MAIN:
         CLRR    R0
         MVO     R0,     $102
         EIS
+        ; This cart boots with border extension $500D = $03 (top row + left
+        ; column cropped).  Clear it for the session screens; SES_EXIT puts
+        ; the header value back so the game starts pixel-stock.
+        CLRR    R0
+        MVO     R0,     $0032
         JSR     R5,     UI_CLS
         CLRR    R0
         MVII    #STR_TITLE, R1
@@ -237,10 +242,10 @@ SES_MAIN:
         ; The server's role is a seat at the game's controller ports, and the
         ; 1978 manual (p.4) says what those seats mean: the RIGHT controller is
         ; the home team, so role 0 (host, the game's LEFT controller) is the
-        ; visitors -- who, per the same page, are red and always bat first.
-        ; Both consoles feed their own player from their own left controller,
-        ; so say that too: a home player would otherwise reach for the right
-        ; one exactly as the manual tells them to.
+        ; There is no home/visitors here: each player picks their own car
+        ; at the game's own car-select screen, in seat order (player 1 =
+        ; left seat picks first; the game refuses matching cars).  Both
+        ; consoles feed their own player from their own left controller.
         JSR     R5,     UI_CLS
         CLRR    R0
         MVII    #STR_TITLE, R1
@@ -253,34 +258,34 @@ SES_MAIN:
         JSR     R5,     UI_PRINT
         MVI     NET_ROLE, R0
         TSTR    R0
-        BNEQ    @@sg_home
-        MVII    #C_RED, R0
+        BNEQ    @@sg_p2
+        MVII    #C_YELLOW, R0
         MVO     R0,     UI_COLOR
         MVII    #20*5+2, R0
-        MVII    #STR_YOUVIS, R1
+        MVII    #STR_YOUP1, R1
         JSR     R5,     UI_PRINT
-        MVII    #C_BLUE, R0
+        MVII    #C_WHITE, R0
         MVO     R0,     UI_COLOR
         MVII    #20*6+2, R0
-        MVII    #STR_OPPHOME, R1
+        MVII    #STR_OPPP2, R1
         JSR     R5,     UI_PRINT
         B       @@sg_tail
-@@sg_home:
-        MVII    #C_BLUE, R0
+@@sg_p2:
+        MVII    #C_YELLOW, R0
         MVO     R0,     UI_COLOR
         MVII    #20*5+2, R0
-        MVII    #STR_YOUHOME, R1
+        MVII    #STR_YOUP2, R1
         JSR     R5,     UI_PRINT
-        MVII    #C_RED, R0
+        MVII    #C_WHITE, R0
         MVO     R0,     UI_COLOR
         MVII    #20*6+2, R0
-        MVII    #STR_OPPVIS, R1
+        MVII    #STR_OPPP1, R1
         JSR     R5,     UI_PRINT
 @@sg_tail:
         MVII    #C_WHITE, R0
         MVO     R0,     UI_COLOR
         MVII    #20*8+1, R0
-        MVII    #STR_BATFIRST, R1
+        MVII    #STR_PICKS, R1
         JSR     R5,     UI_PRINT
         MVII    #20*10, R0
         MVII    #STR_USELEFT, R1
@@ -288,6 +293,8 @@ SES_MAIN:
         JSR     R5,     SES_HOLD
 SES_EXIT:
         ; hand the display machinery back to the EXEC boot flow
+        MVI     $500D,  R0
+        MVO     R0,     $0032           ; border extension back to stock
         DIS
         MVI     SES_SAVE102, R0
         MVO     R0,     $102
@@ -805,7 +812,7 @@ SES_FLEN:
         DECLE   $0000                   ; $0E --
         DECLE   $0000                   ; $0F --
 
-STR_TITLE:      STRING  "BASEBALL NETPLAY"
+STR_TITLE:      STRING  "AUTO RACING NETPLAY"
                 DECLE   0
 STR_NOFN:       STRING  "NO FUJINET - LOCAL GAME"
                 DECLE   0
@@ -823,15 +830,15 @@ STR_BUSY:       STRING  "ALREADY IN A GAME   "
                 DECLE   0
 STR_VS:         STRING  "VS "
                 DECLE   0
-STR_YOUVIS:     STRING  "YOU ARE VISITORS"
+STR_YOUP1:      STRING  "YOU ARE PLAYER 1"
                 DECLE   0
-STR_YOUHOME:    STRING  "YOU ARE HOME"
+STR_YOUP2:      STRING  "YOU ARE PLAYER 2"
                 DECLE   0
-STR_OPPVIS:     STRING  "THEY ARE VISITORS"
+STR_OPPP1:      STRING  "THEY ARE PLAYER 1"
                 DECLE   0
-STR_OPPHOME:    STRING  "THEY ARE HOME"
+STR_OPPP2:      STRING  "THEY ARE PLAYER 2"
                 DECLE   0
-STR_BATFIRST:   STRING  "VISITORS BAT FIRST"
+STR_PICKS:      STRING  "P1 PICKS A CAR FIRST"
                 DECLE   0
 STR_USELEFT:    STRING  "USE LEFT CONTROLLER"
                 DECLE   0

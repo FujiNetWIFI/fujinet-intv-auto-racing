@@ -154,13 +154,15 @@ last = snaps[-1]
 opp = "".join(chr(last.get(0x8170 + j, 0)) for j in range(8)).rstrip("\0")
 check(last.get(0x8162) == 1 and opp == "CHARLIE",
       f"ENTER joined the selected entry (active={last.get(0x8162)} opp={opp!r})")
-_, c_you = row_text_and_colour(last, 5)
-_, c_them = row_text_and_colour(last, 6)
+t_you, c_you = row_text_and_colour(last, 5)
+t_them, c_them = row_text_and_colour(last, 6)
 role = last.get(0x8160)
-want_you, want_them = (2, 1) if role == 0 else (1, 2)
-check(c_you == {want_you} and c_them == {want_them},
-      f"role {role}: your side {sorted(c_you)}, theirs {sorted(c_them)} "
-      f"(want {want_you}/{want_them})")
+me = "PLAYER 2" if role else "PLAYER 1"
+them = "PLAYER 1" if role else "PLAYER 2"
+check(me in t_you and c_you == {6},
+      f"role {role}: 'YOU ARE {me}' in yellow: {t_you!r} {sorted(c_you)}")
+check(them in t_them and c_them == {7},
+      f"role {role}: 'THEY ARE {them}' in white: {t_them!r} {sorted(c_them)}")
 
 print("LOBBY PASS" if ok else "LOBBY FAIL")
 sys.exit(0 if ok else 1)
@@ -169,7 +171,7 @@ EOF
 # ---- role 0 -------------------------------------------------------------
 # The run above only ever makes the console a guest.  Do it again with an
 # idler that hunts the console down and JOINs it, so the host branch of the
-# matched screen (visitors, red, bats first) is exercised too.
+# matched screen (player 1, first car pick) is exercised too.
 kill $IDLERS 2>/dev/null || true
 
 # Console first: fujinet-pc holds the previous run's TCP session open for a
@@ -179,8 +181,8 @@ HOLD=$(sed -n 's/^0x\([0-9A-F]*\) *SES_HOLD:.*/\1/p' "$BUILD/autorace_net.lst" |
 [ -n "$HOLD" ] || { echo "run_lobby.sh: cannot find SES_HOLD in the listing"; exit 1; }
 echo "matched-screen hold: \$$HOLD"
 # Break where the matched screen is fully painted, dump it, then let the game
-# start and dump again -- row 0 is the game's own scoreboard, and the roles on
-# the matched screen have to agree with the colours it paints VSTR/HOME in.
+# start and dump again -- the game's own SELECT COURSE screen proves the
+# handover reached stock code.
 printf 'b 14D5\nr 10000000\ng 7 14D7\nn 14D5\nb %s\nr 10000000\nn %s\nm 200 F0\nm 8160 4\nm 8170 9\nr 2000000\nm 200 F0\nq\n' \
     "$HOLD" "$HOLD" > "$RIG/lb2.scr"
 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
@@ -242,22 +244,18 @@ t_them, c_them, _ = row(mem, 6)
 print(f"  NET_ROLE={role} NET_ACTIVE={mem.get(0x8162)} opp={opp!r}")
 check(role == 0 and mem.get(0x8162) == 1 and opp == "DELTA",
       f"console is the host (role={role} opp={opp!r})")
-check("VISITORS" in t_you and c_you == {2},
-      f"host is told it is the visitors, in red: {t_you!r} {sorted(c_you)}")
-check("HOME" in t_them and c_them == {1},
-      f"peer is named as home, in blue: {t_them!r} {sorted(c_them)}")
+check("PLAYER 1" in t_you and c_you == {6},
+      f"host is told it is player 1, in yellow: {t_you!r} {sorted(c_you)}")
+check("PLAYER 2" in t_them and c_them == {7},
+      f"peer is named player 2, in white: {t_them!r} {sorted(c_them)}")
 
-# Cross-check against the game itself: whatever colours the matched screen
-# uses have to be the ones the scoreboard paints VSTR and HOME in, or the
-# handover teaches the player the wrong mapping.
+# Cross-check against the game itself: after the handover the stock game
+# must be running -- its own SELECT COURSE screen is the proof.
 game = snaps[-1]
-sb, _, cell = row(game, 0)
-vstr = sb.find("VSTR")
-home = sb.find("HOME")
-print(f"--- game scoreboard row 0: {sb!r}")
-check(vstr >= 0 and home >= 0 and cell.get(vstr) == 2 and cell.get(home) == 1,
-      f"scoreboard agrees: VSTR={cell.get(vstr)} (want 2/red) "
-      f"HOME={cell.get(home)} (want 1/blue)")
+rows = [row(game, r)[0] for r in range(12)]
+print(f"--- game screen after handover: {[r for r in rows if r]!r}")
+check(any("SELECT COURSE" in r for r in rows),
+      "game reached its own SELECT COURSE screen after the handover")
 print("ROLE0 PASS" if ok else "ROLE0 FAIL")
 sys.exit(0 if ok else 1)
 EOF
