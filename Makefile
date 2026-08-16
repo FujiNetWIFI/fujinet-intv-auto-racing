@@ -162,6 +162,15 @@ rom: $(BUILD)/$(GAME)_net.bin
 	$(BIN2ROM) $(BUILD)/$(GAME)_net.bin
 	@echo "hardware image: $(BUILD)/$(GAME)_net.rom"
 
+# Bring-up variant with the live HUD row (L/S/T/R/H) for delay tuning.
+$(BUILD)/$(GAME)_nethud.bin: $(BUILD)/$(GAME)_patched.asm src/main_nethud.asm $(NET_SRCS)
+	$(AS1600) -o $@ -l $(BUILD)/$(GAME)_nethud.lst -s $(BUILD)/$(GAME)_nethud.sym src/main_nethud.asm
+	echo "$$CART_RAM_CFG" >> $(BUILD)/$(GAME)_nethud.cfg
+
+rom-hud: $(BUILD)/$(GAME)_nethud.bin
+	$(BIN2ROM) $(BUILD)/$(GAME)_nethud.bin
+	@echo "bring-up image (HUD on): $(BUILD)/$(GAME)_nethud.rom"
+
 # The rig always builds/runs against the local server -- never the SRV_HOST
 # default (a stale production endpoint here once sent fuzz inputs to the
 # live server).  run_rig.sh independently refuses non-127.0.0.1 endpoints.
