@@ -157,6 +157,44 @@ wrapper + server seed keep it in sim space); input operands $5120 (right port
 $01FE) and $5125 (left port $01FF). Handler table at $506A confirmed:
 slot 0 → $5683, slot 2 → $5074, slots 4/6/8 → $5103; single install $503F.
 
+## M3 findings (2026-08-16)
+
+- **Cadence gate passed objectively**: stock vs hooked, fast entry fires every
+  pass and slow entry every 15th at identical pass alignment (hooked stops sit
+  a constant +14.8k cycles later = NET_START zeroing overhead).  Note the pass
+  is 4 real frames during menus, not 3: the game's VBLANK dance replaces the
+  EXEC ISR for ~1 frame/tick and $0102 doesn't count those frames.  Wall
+  tick rate is therefore phase-dependent; sim semantics (per-pass) unaffected.
+- **Event semantics** (from live probing, they differ from Baseball's notes):
+  handlers get keypad digits 1-based and the game 0-indexes them (`DECR R0`
+  at $5075).  Menu flow: digit = pick, **ENTER ($28 raw) = accept** (event
+  $B - 1 = $A is what `CMPI #$A` matches -- NOT the '0' key).  Car select
+  needs each pad to pick a different car, then each pad's ENTER clears its
+  own phase bit ((ctrl+1)*4 XOR).  Phases observed: $11 course, $0D cars,
+  $09/$05 one-confirmed, race init -> 0, then **$03 once the race screen is
+  up** (semantics of 3 vs 0 to pin down at M8).
+- **LS_VDISPATCH needed one AR extension**: the scan's held path ($15AC)
+  fires slot 0 with R0 = -1 once, on the pass after a disc event, and Auto
+  Racing's disc handler needs it (negative event = disc released, flag 2 at
+  $0177+p*16; without it steering latches).  VD now emits it on a ring
+  change to a bit6-set/bit7-clear value.  Action classes ($0121 1-3) re-fire
+  R0=0 every pass while held, R0=1 fresh, R0=-1 on release -- VD already
+  matched that, verified against the EXEC code.
+- **virt == hook, bit for bit**, through the whole menu flow and into the
+  race phase (same canonical RNG seed, same tick alignment, only the
+  dispatch path differs).  This is the objective form of the "feels stock"
+  gate; controller feel still gets a human pass on hardware at M10.
+- **Headless input injection recipe** (for test scripts): poking $01FF or
+  the shadow cells does not work -- the scan and the game latch must AGREE
+  or every pass looks like an edge.  Force all four read sites per pass, in
+  stop order: `b 5122` (right latch, `g 0 <val>`), `b 5127` (left latch,
+  `g 0`), `b 1532` twice (scan left then right, `g 2`).  Sync to the stop
+  cycle first (one unforced round), hold a value 3-4 passes, release 3-4.
+  NEVER add extra breakpoints (e.g. on handlers) to an injection run: every
+  unexpected stop consumes one scripted `r` and desynchronizes every g-force
+  after it.  Keypad raw codes: rows $01/$02/$04/$08 (top->bottom), columns
+  $80/$40/$20 (left->right); '1'=$81 '2'=$41 '8'=$44 '0'=$48 Enter=$28.
+
 ## Open risks
 
 1. VBLANK-dance/tick-boundary coherence (above, §2) — M5 det + M7 rig catch.

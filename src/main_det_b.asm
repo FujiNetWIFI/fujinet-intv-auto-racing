@@ -13,4 +13,5 @@ AUTO_JOIN       EQU     0
 NET_FUZZ        EQU     0
 TRACE_STOP      EQU     $0400
 NET_HUD         EQU     0
+SPIKE_VIRT      EQU     1
         INCLUDE "src/core.asm"

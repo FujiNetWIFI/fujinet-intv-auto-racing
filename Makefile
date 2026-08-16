@@ -57,11 +57,17 @@ $$8000 - $$9BFF = RAM 8
 endef
 export CART_RAM_CFG
 
-$(BUILD)/$(GAME)_hook.bin: $(BUILD)/$(GAME)_patched.asm src/main_hook.asm src/core.asm src/hook.asm src/ram.asm src/exec_equ.asm
+HOOK_SRCS := src/core.asm src/hook.asm src/vdispatch.asm src/ram.asm src/exec_equ.asm
+
+$(BUILD)/$(GAME)_hook.bin: $(BUILD)/$(GAME)_patched.asm src/main_hook.asm $(HOOK_SRCS)
 	$(AS1600) -o $@ -l $(BUILD)/$(GAME)_hook.lst -s $(BUILD)/$(GAME)_hook.sym src/main_hook.asm
 	echo "$$CART_RAM_CFG" >> $(BUILD)/$(GAME)_hook.cfg
 
-$(BUILD)/$(GAME)_lag.bin: $(BUILD)/$(GAME)_patched.asm src/main_lag.asm src/core.asm src/hook.asm src/ram.asm src/exec_equ.asm
+$(BUILD)/$(GAME)_virt.bin: $(BUILD)/$(GAME)_patched.asm src/main_virt.asm $(HOOK_SRCS)
+	$(AS1600) -o $@ -l $(BUILD)/$(GAME)_virt.lst -s $(BUILD)/$(GAME)_virt.sym src/main_virt.asm
+	echo "$$CART_RAM_CFG" >> $(BUILD)/$(GAME)_virt.cfg
+
+$(BUILD)/$(GAME)_lag.bin: $(BUILD)/$(GAME)_patched.asm src/main_lag.asm $(HOOK_SRCS)
 	$(AS1600) -o $@ -l $(BUILD)/$(GAME)_lag.lst -s $(BUILD)/$(GAME)_lag.sym src/main_lag.asm
 	echo "$$CART_RAM_CFG" >> $(BUILD)/$(GAME)_lag.cfg
 
@@ -70,10 +76,14 @@ verify-patch: $(BUILD)/$(GAME)_hook.bin $(BUILD)/org.bin
 	$(PYTHON) tools/check_patch.py $(BUILD)/org.bin $(BUILD)/$(GAME)_hook.bin tools/patches.py
 
 hook: $(BUILD)/$(GAME)_hook.bin verify-patch
+virt: $(BUILD)/$(GAME)_virt.bin
 lag: $(BUILD)/$(GAME)_lag.bin
 
 run-hook: hook
 	$(JZINTV) $(JZFLAGS) $(BUILD)/$(GAME)_hook.bin
+
+run-virt: virt
+	$(JZINTV) $(JZFLAGS) $(BUILD)/$(GAME)_virt.bin
 
 run-lag: lag
 	$(JZINTV) $(JZFLAGS) $(BUILD)/$(GAME)_lag.bin
@@ -82,7 +92,7 @@ run-lag: lag
 # Determinism spike: two builds, identical scripted inputs, run B stalls the
 # sim 3/64 frames.  Per-sim-tick state checksums must match exactly.
 # ---------------------------------------------------------------------------
-$(BUILD)/$(GAME)_det_%.bin: $(BUILD)/$(GAME)_patched.asm src/main_det_%.asm src/core.asm src/hook.asm src/debug.asm src/ram.asm src/exec_equ.asm
+$(BUILD)/$(GAME)_det_%.bin: $(BUILD)/$(GAME)_patched.asm src/main_det_%.asm $(HOOK_SRCS) src/debug.asm
 	$(AS1600) -o $@ -l $(basename $@).lst -s $(basename $@).sym src/main_det_$*.asm
 	echo "$$CART_RAM_CFG" >> $(basename $@).cfg
 
@@ -96,7 +106,7 @@ det: $(BUILD)/$(GAME)_det_a.bin $(BUILD)/$(GAME)_det_b.bin
 # Needs a running fujinet-pc rs232 build; port via FN_BOIP (default 9995,
 # the workspace instance).
 # ---------------------------------------------------------------------------
-$(BUILD)/$(GAME)_echo.bin: $(BUILD)/$(GAME)_patched.asm src/main_echo.asm src/core.asm src/hook.asm src/echo.asm src/netcode/mailbox.asm src/ram.asm src/exec_equ.asm
+$(BUILD)/$(GAME)_echo.bin: $(BUILD)/$(GAME)_patched.asm src/main_echo.asm $(HOOK_SRCS) src/echo.asm src/netcode/mailbox.asm
 	$(AS1600) -o $@ -l $(BUILD)/$(GAME)_echo.lst -s $(BUILD)/$(GAME)_echo.sym src/main_echo.asm
 	echo "$$CART_RAM_CFG" >> $(BUILD)/$(GAME)_echo.cfg
 
@@ -105,7 +115,7 @@ echo-test: $(BUILD)/$(GAME)_echo.bin
 
 # Record build: play interactively, F4 -> debugger, `m 8100 20` + `m 9000 800`,
 # save the session log, then tools/mk_replay.py log > src/replay_data.asm
-$(BUILD)/$(GAME)_rec.bin: $(BUILD)/$(GAME)_patched.asm src/main_rec.asm src/core.asm src/hook.asm src/netcode/mailbox.asm src/ram.asm src/exec_equ.asm
+$(BUILD)/$(GAME)_rec.bin: $(BUILD)/$(GAME)_patched.asm src/main_rec.asm $(HOOK_SRCS) src/netcode/mailbox.asm
 	$(AS1600) -o $@ -l $(BUILD)/$(GAME)_rec.lst -s $(BUILD)/$(GAME)_rec.sym src/main_rec.asm
 	echo "$$CART_RAM_CFG" >> $(BUILD)/$(GAME)_rec.cfg
 
@@ -130,7 +140,7 @@ $(BUILD)/srv_endpoint.asm: FORCE | $(BUILD)
 
 FORCE:
 
-NET_SRCS := src/main_net.asm src/core.asm src/hook.asm src/netcode/mailbox.asm \
+NET_SRCS := src/main_net.asm $(HOOK_SRCS) src/netcode/mailbox.asm \
             src/netcode/server_cfg.asm src/netcode/session.asm \
             src/netcode/lockstep.asm src/netcode/resync.asm \
             src/netcode/hud.asm \

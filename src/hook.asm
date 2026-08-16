@@ -5,9 +5,11 @@
 ; re-arms "the first table entry" through the header pointer with per-note
 ; durations (countdown slot $0125, EXEC-managed real-frame timing) -- it is
 ; presentation-only and deliberately NOT drawn into sim-tick space.
-; Entry 1 is our master dispatcher, every frame; it re-creates the original
-; cadence of the game tick (per 2) and the one-shot aux timer ($30) in
-; sim-tick space so a future lockstep stall freezes them atomically.
+; Entry 1 is our master dispatcher, every pass.  Auto Racing's original
+; table had TWO game entries -- $511E every pass (the 20 Hz tick) and $51B7
+; every 15 (the race clock) -- so the dispatcher fires the fast tick each
+; pass and steps the virtualized /15 countdown (SLOW_CNT, sim state) so a
+; lockstep stall freezes both cadences atomically.
 
         ORG     $6000
 
@@ -15,7 +17,7 @@ NEW_TIMER_TBL:
         DECLE   X_MUSIC_TICK AND $FF, X_MUSIC_TICK SHR 8
         DECLE   $01, $80                ; interval $8001: stopped, one-shot
         DECLE   MASTER_TICK AND $FF, MASTER_TICK SHR 8
-        DECLE   $01, $00                ; every frame, always armed
+        DECLE   $01, $00                ; every pass, always armed
         DECLE   $00, $00                ; terminator
 
 ; ---------------------------------------------------------------------------
@@ -26,7 +28,7 @@ NEW_TIMER_TBL:
 ; ---------------------------------------------------------------------------
 NET_START:
         PSHR    R5                      ; EXEC main-loop return -- JSRs below
-                                        ; clobber R5, and BB_START returns
+                                        ; clobber R5, and AR_START returns
                                         ; through it into the main loop
         MVII    #NET_RAM, R4
         MVII    #NET_RAM_SIZE, R1
@@ -34,8 +36,10 @@ NET_START:
 @@zero: MVO@    R0,     R4
         DECR    R1
         BNEQ    @@zero
-        MVII    #SPIKE_DELAY, R0        ; input delay depth (spike knob)
+        MVII    #SPIKE_DELAY, R0        ; virt-dispatch delay depth (spike knob)
         MVO     R0,     DELAY_EN
+        MVII    #15,    R0              ; slow-tick countdown, as the EXEC
+        MVO     R0,     SLOW_CNT        ;  would arm entry 2's interval
         ; canonical game RNG seed -- in netplay this comes from START;
         ; fixed for now so identical runs are identical by construction
         MVII    #$34,   R0
@@ -50,6 +54,9 @@ NET_START:
         MVO     R0,     RNGP_LO
         MVII    #$12,   R0
         MVO     R0,     RNGP_HI
+    IF SPIKE_VIRT <> 0
+        JSR     R5,     LS_RING_INIT    ; idle-fill the dispatch rings
+    ENDI
     IF SPIKE_ECHO <> 0
         JSR     R5,     ECHO_TEST       ; parks with results; never returns
     ENDI
@@ -57,30 +64,19 @@ NET_START:
         JSR     R5,     SES_MAIN        ; login/lobby; arms NET_ACTIVE or not
     ENDI
         PULR    R5
-        J       BB_START
+        J       AR_START
 
-; ---------------------------------------------------------------------------
-; ARM_AUX_SHIM -- replaces the game's EXEC set-timer call at $509F (which
-; hardcoded the original table address $5024).  Arms the virtualized
-; one-shot: BB_AUX_TICK fires $30 sim-frames from now, once.
-; ---------------------------------------------------------------------------
-ARM_AUX_SHIM:
-        PSHR    R5
-        MVII    #1,     R0
-        MVO     R0,     AUX_ARMED
-        MVII    #$30,   R0
-        MVO     R0,     AUX_CNT
-        PULR    R7
-
-; NET_NULL_TBL: handed to the EXEC scan (via $035D) during netplay so its
-; event dispatch resolves null pointers and never calls game code from real
-; local input.  Zeros on both sides of the base cover negative slot indexes.
+; NET_NULL_TBL: handed to the EXEC scan (via $035D) while dispatch is
+; virtualized so its event dispatch resolves null pointers and never calls
+; game code from real local input.  Zeros on both sides of the base cover
+; negative slot indexes.
 NET_NULL_TBL:
         DECLE   0, 0, 0, 0, 0, 0, 0, 0, 0, 0
         DECLE   0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 
 ; ---------------------------------------------------------------------------
 ; MASTER_TICK -- timer entry 1, dispatched by the EXEC every main-loop pass.
+; Every pass is a game tick (Auto Racing's fast entry had interval 1).
 ; May clobber R0-R3 (the EXEC dispatch preserves R4/R5 and re-reads its walk
 ; state per entry).  Returns via the R5 the dispatcher handed us.
 ; ---------------------------------------------------------------------------
@@ -91,16 +87,16 @@ MASTER_TICK:
         ; frames INSIDE the dispatch (mainline).  The ISR keeps firing but
         ; $0102 sits at 0 mid-pass, so it takes its skip path: display and
         ; PLAY_NOTE continue, object motion and the rest of the pass freeze.
-        ; This is exactly how a future network-wait stall will behave; a
-        ; skip-dispatch stall is WRONG (object motion would run on).
+        ; This is exactly how a network-wait stall behaves; a skip-dispatch
+        ; stall is WRONG (object motion would run on).  Stalling here, at
+        ; the tick boundary, is safe w.r.t. the game's VBLANK display dance:
+        ; the dance completes inside the tick and the ISR vector is the EXEC
+        ; default again by the time we run (spikes/NOTES.md, M2 finding 2).
         MVI     FRM_CTR, R0
         INCR    R0
         ANDI    #$3F,   R0
         MVO     R0,     FRM_CTR
         BNEQ    @@no_stall
-        ; Freeze the ISR phase counter while spinning: otherwise the pass's
-        ; phased work (object motion) runs during the spin and the delayed
-        ; game tick reads post-motion state -- an intra-pass ordering leak.
         DIS
         MVI     $102,   R2
         CLRR    R0
@@ -122,13 +118,38 @@ MASTER_TICK:
         PULR    R7
 @@mt_local:
     ENDI
-        ; game tick: every 2nd pass, matching the original table entry
-        MVI     TICK_PAR, R0
-        XORI    #1,     R0
-        MVO     R0,     TICK_PAR
-        BNEQ    @@no_game
-        JSR     R5,     UPDATE_SHADOW
-        JSR     R5,     BB_GAME_TICK
+        JSR     R5,     UPDATE_SHADOW   ; raw-latch pass-through
+    IF SPIKE_RECORD <> 0
+        JSR     R5,     REC_CAPTURE     ; log the live cells for this tick
+    ENDI
+    IF SPIKE_VIRT <> 0
+        ; Virtualized local dispatch: capture (or script/replay) both pads'
+        ; cells for tick T+d, run the tick with the game's real handler
+        ; table installed, replay tick T's events through it, then null
+        ; $035D so the real scan can't reach game code.  With d = 0 this
+        ; must feel stock (gate: make run-virt).
+        JSR     R5,     VIRT_CAPTURE
+        JSR     R5,     LS_TBL_ADOPT
+        MVI     GAME_TBL_HI, R1
+        SWAP    R1,     1
+        ADD     GAME_TBL_LO, R1
+        BEQ     @@mt_no_tbl
+        MVO     R1,     $35D
+@@mt_no_tbl:
+    ENDI
+        JSR     R5,     AR_TICK_FAST
+        JSR     R5,     AR_SLOW_STEP
+    IF SPIKE_VIRT <> 0
+        CLRR    R0
+        MVO     R0,     VD_SIDE
+        JSR     R5,     LS_VDISPATCH    ; side 0 = left pad
+        MVII    #1,     R0
+        MVO     R0,     VD_SIDE
+        JSR     R5,     LS_VDISPATCH    ; side 1 = right pad
+        JSR     R5,     LS_TBL_ADOPT
+        MVII    #NET_NULL_TBL+4, R0
+        MVO     R0,     $35D
+    ENDI
     IF SPIKE_TRACE <> 0
         JSR     R5,     TRACE_TICK
     ELSE
@@ -137,33 +158,33 @@ MASTER_TICK:
         INCR    R0
         MVO     R0,     TICK_LO
         CMPI    #$100,  R0
-        BNEQ    @@no_game
+        BNEQ    @@mt_out
         MVI     TICK_HI, R0
         INCR    R0
         MVO     R0,     TICK_HI
     ENDI
-@@no_game:
-        JSR     R5,     AUX_STEP
+@@mt_out:
         PULR    R7
 
-; AUX_STEP -- virtualized one-shot aux timer, armed by ARM_AUX_SHIM.
-; Shared by the local path and the lockstep path.
-AUX_STEP:
+; AR_SLOW_STEP -- the virtualized slow game entry (original table entry 2:
+; $51B7 every 15 passes).  Fast-then-slow matches the EXEC's table walk
+; order on the passes where both fire.  Shared by the local path and the
+; lockstep path; because it only steps inside the dispatch, the countdown
+; freezes coherently during stalls.
+AR_SLOW_STEP:
         PSHR    R5
-        MVI     AUX_ARMED, R0
-        TSTR    R0
-        BEQ     @@no_aux
-        MVI     AUX_CNT, R0
+        MVI     SLOW_CNT, R0
         DECR    R0
-        MVO     R0,     AUX_CNT
-        BNEQ    @@no_aux
-        MVO     R0,     AUX_ARMED       ; R0 = 0: disarm (one-shot)
-        JSR     R5,     BB_AUX_TICK
-@@no_aux:
+        MVO     R0,     SLOW_CNT
+        BNEQ    @@no_slow
+        MVII    #15,    R0
+        MVO     R0,     SLOW_CNT
+        JSR     R5,     AR_TICK_SLOW
+@@no_slow:
         PULR    R7
 
 ; ---------------------------------------------------------------------------
-; NET_RAND1 / NET_RAND2 -- canonical-RNG wrappers for the game's own five
+; NET_RAND1 / NET_RAND2 -- canonical-RNG wrappers for the game's own four
 ; RAND call sites.  The EXEC sound engine advances the shared LFSR at $035E
 ; from ISR context every frame while noise SFX play, so game logic must not
 ; read $035E directly: swap the canonical (sim-space) value in, call the
@@ -205,91 +226,16 @@ NET_RAND2:
         MOVR    R5,     R7
 
 ; ---------------------------------------------------------------------------
-; UPDATE_SHADOW -- feed the game's virtual controller pair.
-; DELAY_EN = 0: straight copy of the EXEC decoded bytes (stock behavior).
-; DELAY_EN = d: play back the inputs captured d game-ticks ago through a
-; 32-entry ring -- the spike proof of interception and the prototype of the
-; lockstep local-input delay queue.
+; UPDATE_SHADOW -- feed the game's raw-port latch cells, pass-through from
+; the live ports in every mode.  The latch (top of $511E) stores their
+; complement into the EXEC scan's edge cells $0123/$0124; keeping it live
+; makes the real scan behave exactly as stock, which is what gives the
+; captured $011F stream its stock fresh/held flavours.  Input never reaches
+; game state this way -- that happens only through the $035D dispatch.
 ; ---------------------------------------------------------------------------
 UPDATE_SHADOW:
-        PSHR    R5
-    IF SPIKE_SCRIPT <> 0
-        ; deterministic fuzz: new pseudo-random input pair every 8th sim
-        ; tick, held in between (chaos-monkey, keyed to sim ticks only)
-        MVI     TICK_LO, R0
-        ANDI    #7,     R0
-        BNEQ    @@hold
-        MVI     SLF_HI, R1
-        SWAP    R1,     1
-        MVI     SLF_LO, R0
-        ADDR    R1,     R0
-        SLLC    R0,     1
-        ADCR    R0                      ; 16-bit rotate left
-        ADDI    #$6D2B, R0
-        MVO     R0,     SLF_LO
-        MVO     R0,     SHADOW_CTRL
-        SWAP    R0,     1
-        MVO     R0,     SLF_HI
-        MVO     R0,     SHADOW_CTRL_R
-@@hold:
-        PULR    R7
-    ENDI
-        MVI     DELAY_EN, R2
-        TSTR    R2
-        BEQ     @@pass
-        MVI     DELAY_IDX, R1
-        INCR    R1
-        ANDI    #$1F,   R1
-        MVO     R1,     DELAY_IDX
-        MOVR    R1,     R3
-        ADDI    #DELAY_L, R3
-        MVI     EXEC_IN_L, R0
-        MVO@    R0,     R3
-        ADDI    #DELAY_R-DELAY_L, R3
-        MVI     EXEC_IN_R, R0
-        MVO@    R0,     R3
-        SUBR    R2,     R1              ; read index = write - depth
-        ANDI    #$1F,   R1
-        MOVR    R1,     R3
-        ADDI    #DELAY_L, R3
-        MVI@    R3,     R0
-        MVO     R0,     SHADOW_CTRL
-        ADDI    #DELAY_R-DELAY_L, R3
-        MVI@    R3,     R0
-        MVO     R0,     SHADOW_CTRL_R
-        PULR    R7
-@@pass:
-    IF SPIKE_REPLAY <> 0
-        ; replay: feed inputs from the ROM table captured by a record run
-        MVI     TICK_HI, R1
-        SWAP    R1,     1
-        ADD     TICK_LO, R1
-        ANDI    #$3FF,  R1
-        SLL     R1,     1
-        ADDI    #REPLAY_TBL, R1
-        MOVR    R1,     R4
-        MVI@    R4,     R0
-        MVO     R0,     SHADOW_CTRL
-        MVI@    R4,     R0
-        MVO     R0,     SHADOW_CTRL_R
-        PULR    R7
-    ENDI
-        MVI     EXEC_IN_L, R0
-        MVO     R0,     SHADOW_CTRL
-        MVI     EXEC_IN_R, R0
-        MVO     R0,     SHADOW_CTRL_R
-    IF SPIKE_RECORD <> 0
-        ; record: capture the pair per game tick into $9000-$97FF
-        MVI     TICK_HI, R1
-        SWAP    R1,     1
-        ADD     TICK_LO, R1
-        ANDI    #$3FF,  R1
-        SLL     R1,     1
-        ADDI    #$9000, R1
-        MOVR    R1,     R4
-        MVI     EXEC_IN_L, R0
-        MVO@    R0,     R4
-        MVI     EXEC_IN_R, R0
-        MVO@    R0,     R4
-    ENDI
-        PULR    R7
+        MVI     $1FE,   R0
+        MVO     R0,     SHADOW_RAW_R
+        MVI     $1FF,   R0
+        MVO     R0,     SHADOW_RAW_L
+        MOVR    R5,     R7

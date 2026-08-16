@@ -14,11 +14,12 @@
 NET_RAM         EQU     $8080   ; base of netcode state (zeroed by NET_START)
 NET_RAM_SIZE    EQU     $0180   ; $8080-$81FF zeroed at start
 
-TICK_PAR        EQU     $8101   ; game-tick parity (fires original tick per 2)
-AUX_ARMED       EQU     $8102   ; virtualized one-shot aux timer ($50AB)
-AUX_CNT         EQU     $8103
-DELAY_IDX       EQU     $8104   ; input delay ring write index
-DELAY_EN        EQU     $8105   ; delay depth in game ticks (0 = pass-through)
+SLOW_CNT        EQU     $8102   ; virtualized slow-tick countdown (timer entry
+                                ;  2, interval 15) -- sim state, freezes with
+                                ;  everything else during a stall
+RS_SPARE        EQU     $8103   ; resync image tail padding (always 0)
+DELAY_EN        EQU     $8105   ; virt-dispatch delay depth in game ticks
+                                ;  (0 = same-tick dispatch, stock feel)
 RNG_LO          EQU     $8106   ; canonical game RNG (mirrors $035E across
 RNG_HI          EQU     $8107   ;  sim ticks; the EXEC's per-frame stir of
                                 ;  $035E between ticks becomes irrelevant)
@@ -132,8 +133,10 @@ LOC_RING        EQU     $8500   ; delayed local input byte per tick (mod 256)
 
 TRACE_RING      EQU     $9000   ; 256 x 2-byte per-tick state checksums
 
-SHADOW_CTRL     EQU     $8140   ; virtual $011F/$0120 pair the game now reads
-SHADOW_CTRL_R   EQU     $8141
-
-DELAY_L         EQU     $8080   ; 32-entry input history ring, left ctrl
-DELAY_R         EQU     $80A0   ; 32-entry input history ring, right ctrl
+; The game's patched raw-port latch reads ($5120/$5125) land here.  The
+; values feed only the EXEC scan's edge cells $0123/$0124 (never read back
+; by cart code), so these are hygiene, kept pass-through from the live
+; ports in every mode -- the scan then behaves exactly as stock, which is
+; what gives the captured $011F stream its stock fresh/held flavours.
+SHADOW_RAW_L    EQU     $8140   ; virtual $01FF (left port, active low)
+SHADOW_RAW_R    EQU     $8141   ; virtual $01FE (right port)

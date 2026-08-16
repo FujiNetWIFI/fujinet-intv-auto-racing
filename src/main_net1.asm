@@ -10,4 +10,5 @@ NET_SESSION     EQU     1
 AUTO_JOIN       EQU     0
 NET_FUZZ        EQU     1
 NET_HUD         EQU     1
+SPIKE_VIRT      EQU     0
         INCLUDE "src/core.asm"
