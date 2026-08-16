@@ -9,7 +9,7 @@ FN_BOIP="${FN_BOIP:-localhost:9995}"
 PARK=$(awk '/ ECHO_PARK$/ { sub(/^0+/, "", $1); print $1 }' "$BUILD/autorace_echo.sym")
 [ -n "$PARK" ] || { echo "ECHO_PARK not in sym file" >&2; exit 1; }
 
-python3 tools/latency_probe_server.py 9101 > "$BUILD/echo_server.log" 2>&1 &
+python3 tools/latency_probe_server.py 9102 > "$BUILD/echo_server.log" 2>&1 &
 SRV=$!
 trap 'kill $SRV 2>/dev/null || true' EXIT
 sleep 0.3
