@@ -25,6 +25,10 @@ if ! grep -q '127\.0\.0\.1' "$BUILD/srv_endpoint.asm" 2>/dev/null; then
     exit 1
 fi
 
+# Stale rig fujinet instances hold the BOIP ports and make every later
+# launch a silent no-op (the fresh copy fails to bind and dies).
+pkill -f 'fujinet -u 127.0.0.1:1808' 2>/dev/null || true
+sleep 0.5
 ( cd "$RIG/fn1" && exec ./fujinet -u 127.0.0.1:18081 ) > "$RIG/fn1.log" 2>&1 &
 FN1=$!
 ( cd "$RIG/fn2" && exec ./fujinet -u 127.0.0.1:18082 ) > "$RIG/fn2.log" 2>&1 &
@@ -35,7 +39,7 @@ trap 'kill $FN1 $FN2 $SRV 2>/dev/null || true' EXIT
 sleep 1.5
 
 # Console 1 plays through and dumps BACKTAB + the netplay/peer-left/diag cells.
-printf 'b 14D5\nr 10000000\ng 7 14D7\nn 14D5\nr %d\nm 200 F0\nm 8160 8\nm 8185 2\nm 8180 4\nq\n' \
+printf 'b 14D5\nr 10000000\ng 7 14D7\nn 14D5\nr %d\nm 200 F0\nm 8160 8\nm 8185 2\nm 8180 4\nm 100 4\nq\n' \
     $((RUN_SECS * 900000)) > "$RIG/plc1.scr"
 # Console 2 gets the usual extra RNG stir for a distinct name and otherwise
 # plays normally -- it is killed from the shell below, so the walk-out happens
@@ -44,13 +48,13 @@ printf 'b 14D5\nr 10000000\nn 14D5\nr 49BF0\nb 14D5\nr 10000000\ng 7 14D7\nn 14D
     $((RUN_SECS * 900000)) > "$RIG/plc2.scr"
 
 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
-    timeout $((RUN_SECS + 90)) "$JZINTV" -d --script="$RIG/plc1.scr" \
+    timeout $((RUN_SECS + 200)) "$JZINTV" -d --script="$RIG/plc1.scr" \
     --fujinet=localhost:19851 -e rom/exec.bin -g rom/grom.bin \
     "$BUILD/autorace_net1.bin" > "$RIG/plc1.out" 2>&1 &
 C1=$!
 sleep 2
 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
-    timeout $((RUN_SECS + 90)) "$JZINTV" -d --script="$RIG/plc2.scr" \
+    timeout $((RUN_SECS + 200)) "$JZINTV" -d --script="$RIG/plc2.scr" \
     --fujinet=localhost:19852 -e rom/exec.bin -g rom/grom.bin \
     "$BUILD/autorace_net2.bin" > "$RIG/plc2.out" 2>&1 &
 C2=$!

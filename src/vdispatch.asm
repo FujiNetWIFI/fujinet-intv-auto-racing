@@ -229,6 +229,36 @@ SCRIPT_TBL:
     ENDI
 
 ; ---------------------------------------------------------------------------
+; DANCE_SETTLE -- the game's VBLANK display dance tail outlives the tick by
+; a frame or two: its final ISR steps paint the last track cells and restore
+; the EXEC vector THEMSELVES ($5F2F), and the tick's mainline does not wait
+; for them.  Anything about to repaint BACKTAB (the peer-left screen) must
+; wait the tail out or race its last writes.  Bounded spin, ~4 frames.
+; ---------------------------------------------------------------------------
+DANCE_SETTLE:
+        PSHR    R5
+        MVII    #6000,  R1
+@@ds_l: MVI     $101,   R0
+        CMPI    #$5E,   R0
+        BEQ     @@ds_w
+        CMPI    #$5F,   R0
+        BNEQ    @@ds_done
+@@ds_w: DECR    R1
+        BNEQ    @@ds_l
+        ; Tail never finished: a dance that started before the previous
+        ; tail restored the vector SAVES a game body as "previous", and a
+        ; terminal freeze can strand it installed forever -- repainting the
+        ; status rows over whatever we draw.  Force the EXEC default.
+        DIS
+        MVII    #EXEC_ISR_DEF AND $FF, R0
+        MVO     R0,     $100
+        MVII    #EXEC_ISR_DEF SHR 8, R0
+        MVO     R0,     $101
+        EIS
+@@ds_done:
+        PULR    R7
+
+; ---------------------------------------------------------------------------
 ; REC_CAPTURE -- record build: log the live EXEC cells for this tick into
 ; $9000 + T*4 ([L dec, R dec, L kp, R kp]); 768 ticks = 38 s at 20 Hz, ends
 ; at $9BFF (the FujiNet mailbox owns $9C00).  Dump with `m 9000 C00` and

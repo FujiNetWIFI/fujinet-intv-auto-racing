@@ -343,7 +343,13 @@ LS_PASS:
         JSR     R5,     LS_PEER_LEFT
         MVII    #1,     R0
         MVO     R0,     PEER_SCR
-        PULR    R7
+        ; Park HERE, forever.  Returning to the EXEC pass does not work on
+        ; this cart: the scan writes its progress markers into $0102 right
+        ; after our freeze, the passes resume, and the pass machinery
+        ; repaints the status rows over this screen every frame.  The ISR
+        ; stays live (display + sound); only RESET leaves.
+@@pl_park:
+        B       @@pl_park
 
 ; ---------------------------------------------------------------------------
 ; LS_PEER_LEFT -- paint the terminal peer-left screen.
@@ -358,6 +364,7 @@ LS_PASS:
 ; ---------------------------------------------------------------------------
 LS_PEER_LEFT:
         PSHR    R5
+        JSR     R5,     DANCE_SETTLE    ; let the display dance tail finish
         JSR     R5,     RS_DISPLAY_RESET ; legible even if the STIC was clobbered
         JSR     R5,     UI_CLS
         MVI     PEER_WHY, R0

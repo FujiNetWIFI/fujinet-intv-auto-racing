@@ -18,6 +18,10 @@ if ! grep -q '127\.0\.0\.1' "$BUILD/srv_endpoint.asm" 2>/dev/null; then
     exit 1
 fi
 
+# Stale rig fujinet instances hold the BOIP ports and make every later
+# launch a silent no-op (the fresh copy fails to bind and dies).
+pkill -f 'fujinet -u 127.0.0.1:1808' 2>/dev/null || true
+sleep 0.5
 ( cd "$RIG/fn1" && exec ./fujinet -u 127.0.0.1:18081 ) > "$RIG/fn1.log" 2>&1 &
 FN1=$!
 ( cd "$RIG/fn2" && exec ./fujinet -u 127.0.0.1:18082 ) > "$RIG/fn2.log" 2>&1 &

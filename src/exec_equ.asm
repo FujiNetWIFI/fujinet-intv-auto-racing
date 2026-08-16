@@ -7,6 +7,8 @@ X_RAND1         EQU     $167D   ; LFSR random, state at EXEC_RNG
 X_RAND2         EQU     $169E
 
 EXEC_RNG        EQU     $035E   ; 16-bit LFSR state (System RAM)
+EXEC_ISR_DEF    EQU     $1126   ; the EXEC's default game-time ISR (what
+                                ;  $0100/$0101 hold at every tick boundary)
 
 ; EXEC decoded per-controller input bytes, rewritten by the controller scan
 ; each main-loop pass.  Auto Racing never polls these -- its input arrives
