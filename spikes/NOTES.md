@@ -99,19 +99,73 @@ Known recon false positives (checked by hand):
 - $5DD5 / $5DE4 "MVO R0,$0000" — data tables, not MOB-register writes.
 - $5443 "$01FF read" — actually `ANDI #$01FF,R4`.
 
-## Open risks (owner: the M-gate named)
+## M2 findings (dis1600, 2026-08-16) — these REVISE the plan
 
-1. **$520F does `CMPI $035F`** — game code compares against the EXEC sound
-   frame counter, a real-frame-timed volatile cell. Baseball never did this.
-   If it gates game logic (not just SFX presentation) it is a determinism
-   leak. Decode at M2; `make det` at M5 is the catcher.
-2. Hidden input reads the linear scan can't see (computed pointers) —
-   PORTING.md §3 flags Auto Racing for exactly this. M2 grep of the dis for
-   every $01FE/$01FF/$011F/$0120/$0123/$0124 reference; M4 run-lag is the
-   empirical proof.
-3. 20 Hz doubles the per-second transaction count vs Baseball, and the INPUT
-   frame widens to 3 input bytes (raw + dec + kp). Watch HUD `T` at M7/M10.
-   Baseball measured ~24% of a 10 Hz budget → ~50% of a 20 Hz one. Should fit.
+**1. The input model is dispatch-only.** The game's $511F/$5124 port reads
+feed ONLY the EXEC scan's edge-detection cells $0123/$0124 (compare-and-store
+at $1536-$1537; the pre-latch forces the scan's "unchanged" path). No cart
+code ever READS $0123/$0124, $011F/$0120. Input enters game state exclusively
+through the $035D handler dispatch. Consequences:
+
+- **Wire format stays Baseball's 5-byte INPUT frame** (dec $011F + kp $0121).
+  No SES_FLEN change, no ghost_peer change, no extra rings. LS_PASS capture
+  and LS_VDISPATCH copy verbatim.
+- The $5120/$5125 shadow patch is hygiene (no live-port read left in game
+  code), not the input path. Shadows are fed pass-through from live ports in
+  every mode; the latch cells are volatile, unread, outside the CRC range.
+- **The lag/det/replay spikes cannot work through the shadow patch**
+  (Baseball's did — its game polled the shadowed cell). They must virtualize
+  the dispatch locally: adopt the game's $035D table, null it during the real
+  scan, capture live $011F/$0121 per tick, and replay delayed/scripted events
+  through the live handlers. The dispatch engine (LS_VDISPATCH machinery)
+  therefore moves out of lockstep.asm into a shared `src/vdispatch.asm` used
+  by both the local spikes and the netcode.
+- run-hook stays truly stock (no nulling, real scan dispatches live).
+
+**2. The game runs a VBLANK display state machine off the ISR vector.**
+Every fast tick ends with `JSR $5E83`: integrate scroll velocities
+($019C/$019F, set by the tick) into positions, save the current ISR vector
+($0100/$0101) into game scratch, install game ISR bodies ($5ED2/$5F06), and
+poll the mainline↔ISR mailbox cell **$01AC** until the multi-frame STIC
+update (scroll $0030/$0031 from $019E/$01A1, display-enable $0020 handshake
+at $5F29) completes; the vector is restored before the tick returns.
+
+- At every tick boundary the ISR vector is the EXEC default and
+  $01AC/$019E/$01A1 are quiescent → stalls at tick boundaries are safe,
+  those cells stay in the CRC range, and the resync image needs no ISR
+  vector entry. RS_REBASE needs no scroll re-push: the next tick's dance
+  reasserts $0030/$0031 from restored cells.
+- The $5F29 → $0020 write is the display-enable handshake the game ISR must
+  do while it has replaced the EXEC ISR. Presentation-only.
+- Residual risk: if the dance can ever span a tick boundary, ISR-written
+  cells race LS_CKSUM. make det with stall injection (M5) is the catcher.
+
+**3. $520F "CMPI $035F" is benign** — a loop-bound compare of pointer R5
+against the constant $035F while walking the object table during race init
+($51F2). Not a read of the sound frame counter. Risk closed.
+
+**4. Phase machine ($015D):** $11 = course select, $0D = car select
+(transitions by XOR), **0 = racing** (set at $522E when race init completes;
+menu phases are odd — bit 0 skips the race clock in the slow tick; bit 7*256
+set suppresses input handlers). Crash/finish values: chase at M8 via the
+reads at $5391/$53CB/$548E.
+
+**5. Confirmed patch sites** (nothing else touches them): header $5002-$5005;
+RNG JSR operand pairs $52F9/A, $59C9/A (X_RAND1), $5065/6, $54F7/8 (X_RAND2)
+— note $5064 is in the start-of-game path (random default course; the
+wrapper + server seed keep it in sim space); input operands $5120 (right port
+$01FE) and $5125 (left port $01FF). Handler table at $506A confirmed:
+slot 0 → $5683, slot 2 → $5074, slots 4/6/8 → $5103; single install $503F.
+
+## Open risks
+
+1. VBLANK-dance/tick-boundary coherence (above, §2) — M5 det + M7 rig catch.
+2. LS_VDISPATCH's replication of the scan must reproduce the event flavors
+   Auto Racing's handlers rely on (held-disc every pass, keypad edges via
+   the $0121 state cell). Divergence is identical on both consoles (sync
+   safe) but can affect feel — M3.5 virt gate is the check.
+3. 20 Hz doubles the per-second transaction count vs Baseball. Watch HUD `T`
+   at M7/M10. Baseball measured ~24% of a 10 Hz budget. Should fit.
 
 ## Decisions taken at plan time
 
@@ -119,9 +173,8 @@ Known recon false positives (checked by hand):
   `--game-name`/`--server-name` flags for the Lobby registration, default
   port **9101** (Baseball keeps 9100). DEFAULT_DELAY stays 3 → 150 ms at
   20 Hz, tuned at M10 from HUD `L`.
-- INPUT frame: `len=6: type, tick_lo, tick_hi, raw($0123), dec($011F),
-  kp($0121)` so LS_VDISPATCH copies verbatim. SES_FLEN INPUT $0505 → $0606.
-  Server relays without parsing — no server change.
+- INPUT frame: ~~widened to 3 input bytes~~ **superseded by M2 finding 1**:
+  stays Baseball's `len=5: type, tick_lo, tick_hi, dec($011F), kp($0121)`.
 - Netcode symbols (LS_/RS_/SES_/NET_/FT_/MB_*) keep Baseball's names for
   diffability; game symbols are AR_* (AR_TICK_FAST $511E, AR_TICK_SLOW $51B7,
   AR_START $5037, AR_QUIESCENT tbd).
