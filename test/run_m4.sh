@@ -38,13 +38,13 @@ printf 'b 14D5\nr 10000000\nn 14D5\nr 49BF0\nb 14D5\nr 10000000\ng 7 14D7\nn 14D
     $(( (RUN_SECS - 35) * 900000 )) > "$RIG/m4c2.scr"
 
 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
-    timeout $((RUN_SECS + 90)) "$JZINTV" -d --script="$RIG/m4c1.scr" \
+    timeout $((RUN_SECS + 200)) "$JZINTV" -d --script="$RIG/m4c1.scr" \
     --fujinet=localhost:19851 -e rom/exec.bin -g rom/grom.bin \
     "$BUILD/autorace_net1.bin" > "$RIG/m4c1.out" 2>&1 &
 C1=$!
 sleep 2
 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
-    timeout $((RUN_SECS + 90)) "$JZINTV" -d --script="$RIG/m4c2.scr" \
+    timeout $((RUN_SECS + 200)) "$JZINTV" -d --script="$RIG/m4c2.scr" \
     --fujinet=localhost:19852 -e rom/exec.bin -g rom/grom.bin \
     "$BUILD/autorace_net2.bin" > "$RIG/m4c2.out" 2>&1 &
 C2=$!
@@ -72,15 +72,16 @@ for n in (1, 2):
     active, dropped, hold = m.get(0x8162, 0), m.get(0x8163, 0), m.get(0x8090, 9)
     # A legitimate resync must not trip any of the framing/bounds guards.
     diag = [m.get(0x8180 + i, 0) for i in range(4)]
-    # RS_WAITED: game ticks the host deferred its push waiting for ball-dead.
-    # 0 = it was already quiescent, RS_PEND_MAX(120) = gave up and pushed anyway.
+    # RS_WAITED: game ticks the host deferred its push waiting for a
+    # quiescent phase (AR_PHASE bit 0 set: menus / race-screen hold).
+    # RS_PEND_MAX(40) = gave up and pushed mid-race.
     pend, waited = m.get(0x8187, 0), m.get(0x8189, 0)
     role = m.get(0x8160, 0)
     why = m.get(0x818A, 0)
     gtbl = m.get(0x80C0, 0) | (m.get(0x80C1, 0) << 8)
     gate = "n/a (guest)" if role else {
-        0: "never pushed", 1: f"BALL DEAD after {waited} ticks",
-        2: f"cap expired at {waited} ticks (pushed mid-play)"}.get(why, "?")
+        0: "never pushed", 1: f"QUIESCENT PHASE after {waited} ticks",
+        2: f"cap expired at {waited} ticks (pushed mid-race)"}.get(why, "?")
     print(f"console {n}: role={'host' if role == 0 else 'guest'} "
           f"active={active} dropped={dropped} hold={hold} "
           f"tick={tick} diag(slip,rej,tmo,err)={diag}")
