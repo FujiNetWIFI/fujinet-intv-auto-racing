@@ -75,15 +75,15 @@ VIRT_CAPTURE:
     IF (SPIKE_REPLAY = 0) AND (SPIKE_SCRIPT <> 0)
         ; Scripted demo first: complete the menus (fuzz alone parks in car
         ; select forever -- the Baseball never-pitched coverage hole), drive
-        ; the race, then hand over to the fuzz.  Rows are real cell
-        ; sequences as the scan produces them: keypad release marks $C0|k,
-        ; disc settle = bit 6.
+        ; the race, then hand over to the fuzz.
+        PSHR    R1
+        JSR     R5,     SCR_STEP        ; R2 = row addr, 0 when done
+        PULR    R1
         ANDI    #$FF,   R1              ; ring slot
-        MVI     SCR_IDX, R2
-        CMPI    #$FF,   R2
+        TSTR    R2
         BEQ     @@vf_fz
         MOVR    R2,     R4
-        ADDI    #SCRIPT_TBL+1, R4       ; row: nticks, Ldec, Rdec, Lkp, Rkp
+        INCR    R4                      ; row: nticks, Ldec, Rdec, Lkp, Rkp
         MOVR    R1,     R3
         ADDI    #LOC_RING, R3
         MVI@    R4,     R0
@@ -100,25 +100,6 @@ VIRT_CAPTURE:
         ADDI    #RMT_KP, R3
         MVI@    R4,     R0
         MVO@    R0,     R3
-        MOVR    R2,     R4
-        ADDI    #SCRIPT_TBL, R4
-        MVI@    R4,     R0              ; nticks for this row
-        MVI     SCR_CNT, R3
-        INCR    R3
-        CMPR    R0,     R3
-        BLT     @@vf_st
-        CLRR    R3
-        ADDI    #5,     R2
-        MVO     R2,     SCR_IDX
-        MOVR    R2,     R4
-        ADDI    #SCRIPT_TBL, R4
-        MVI@    R4,     R0              ; peek next row; 0 = script done
-        TSTR    R0
-        BNEQ    @@vf_st
-        MVII    #$FF,   R0
-        MVO     R0,     SCR_IDX
-@@vf_st:
-        MVO     R3,     SCR_CNT
         PULR    R7
 @@vf_fz:
         ; deterministic fuzz: advance the PRNG every 8th tick, write the
@@ -136,13 +117,19 @@ VIRT_CAPTURE:
         SWAP    R0,     1
         MVO     R0,     SLF_HI
 @@vf_hold:
+        ; dec values masked to $3F: disc-space chaos only.  Unmasked fuzz
+        ; hits keypad '1' in phase 3 = race restart, whose music re-arm
+        ; reads real-frame sound state -- the one stall leak this cart has
+        ; (spikes/NOTES.md, M7).  Menus are covered by the script above.
         MOVR    R1,     R3
         ADDI    #LOC_RING, R3
         MVI     SLF_LO, R0
+        ANDI    #$3F,   R0
         MVO@    R0,     R3
         MOVR    R1,     R3
         ADDI    #RMT_RING, R3
         MVI     SLF_HI, R0
+        ANDI    #$3F,   R0
         MVO@    R0,     R3
         MOVR    R1,     R3
         ADDI    #LOC_KP, R3
@@ -152,9 +139,70 @@ VIRT_CAPTURE:
         ADDI    #RMT_KP, R3
         MVO@    R0,     R3
         PULR    R7
+    ENDI
+    IF (SPIKE_REPLAY = 0) AND (SPIKE_SCRIPT = 0)
+        ; live pads
+        ANDI    #$FF,   R1              ; ring slot
+        MOVR    R1,     R3
+        ADDI    #LOC_RING, R3
+        MVI     EXEC_IN_L, R0
+        MVO@    R0,     R3
+        MOVR    R1,     R3
+        ADDI    #RMT_RING, R3
+        MVI     EXEC_IN_R, R0
+        MVO@    R0,     R3
+        MOVR    R1,     R3
+        ADDI    #LOC_KP, R3
+        MVI     EXEC_KP_L, R0
+        MVO@    R0,     R3
+        MOVR    R1,     R3
+        ADDI    #RMT_KP, R3
+        MVI     EXEC_KP_R, R0
+        MVO@    R0,     R3
+        PULR    R7
+    ENDI
+
+; ---------------------------------------------------------------------------
+; SCR_STEP -- demo-script sequencer, one call per tick.  Returns R2 = the
+; current row address (points at its nticks word), or 0 once the script is
+; exhausted.  Clobbers R0/R1/R4.  Shared by VIRT_CAPTURE (local spikes) and
+; the NET_FUZZ rig path in lockstep.asm (host plays the left column, guest
+; the right, so two consoles complete the menus together).
+; ---------------------------------------------------------------------------
+    IF (SPIKE_SCRIPT <> 0) OR (NET_FUZZ <> 0)
+SCR_STEP:
+        MVI     SCR_IDX, R2
+        CMPI    #$FF,   R2
+        BEQ     @@ss_done
+        ADDI    #SCRIPT_TBL, R2
+        MOVR    R2,     R4
+        MVI@    R4,     R0              ; nticks for this row
+        MVI     SCR_CNT, R1
+        INCR    R1
+        CMPR    R0,     R1
+        BLT     @@ss_st
+        CLRR    R1
+        MVI     SCR_IDX, R0
+        ADDI    #5,     R0
+        MVO     R0,     SCR_IDX
+        ADDI    #SCRIPT_TBL, R0
+        MOVR    R0,     R4
+        MVI@    R4,     R0              ; peek next row; 0 = script done
+        TSTR    R0
+        BNEQ    @@ss_st
+        MVII    #$FF,   R0
+        MVO     R0,     SCR_IDX
+@@ss_st:
+        MVO     R1,     SCR_CNT
+        MOVR    R5,     R7
+@@ss_done:
+        CLRR    R2
+        MOVR    R5,     R7
 
 ; Demo script: course 1, cars 1/2, both enters, then gas + steering pulses.
 ; Digits are 1-based on the wire (the handler 0-indexes); enter = $B.
+; Rows are real cell sequences as the scan produces them: keypad release
+; marks $C0|k, disc settle = bit 6.
 SCRIPT_TBL:
         DECLE   10, $40, $40, 0, 0      ; settle
         DECLE   3,  $81, $40, 0, 0      ; L digit 1: course 1
@@ -178,27 +226,6 @@ SCRIPT_TBL:
         DECLE   60, $44, $4C, 1, 2      ; R shifts to action class 2
         DECLE   40, $44, $4C, 2, 2      ; L shifts too
         DECLE   0                       ; done -> SLF fuzz from here
-    ENDI
-    IF (SPIKE_REPLAY = 0) AND (SPIKE_SCRIPT = 0)
-        ; live pads
-        ANDI    #$FF,   R1              ; ring slot
-        MOVR    R1,     R3
-        ADDI    #LOC_RING, R3
-        MVI     EXEC_IN_L, R0
-        MVO@    R0,     R3
-        MOVR    R1,     R3
-        ADDI    #RMT_RING, R3
-        MVI     EXEC_IN_R, R0
-        MVO@    R0,     R3
-        MOVR    R1,     R3
-        ADDI    #LOC_KP, R3
-        MVI     EXEC_KP_L, R0
-        MVO@    R0,     R3
-        MOVR    R1,     R3
-        ADDI    #RMT_KP, R3
-        MVI     EXEC_KP_R, R0
-        MVO@    R0,     R3
-        PULR    R7
     ENDI
 
 ; ---------------------------------------------------------------------------

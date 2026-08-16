@@ -16,7 +16,7 @@
 ;   0..146    $015D-$01EF game scratch (bytes)
 ;   147..626  $0200-$02EF BACKTAB (240 words, LE byte pairs)
 ;   627..754  $031D-$035C object table (64 words, LE byte pairs)
-;   755..760  RNG_LO, RNG_HI, AUX_ARMED, AUX_CNT, GAME_TBL_LO/HI
+;   755..760  RNG_LO, RNG_HI, SLOW_CNT, RS_SPARE, GAME_TBL_LO/HI
 ; STATE chunk frame: [len][08][pos_lo][pos_hi][data...]; pos_hi = $FF marks
 ; control: pos_lo 0 = BEGIN (payload R_lo,R_hi), 1 = END.
 
@@ -364,8 +364,6 @@ RS_REBASE:
         MVO     R0,     TICK_LO
         MVI     RS_R_HI, R0
         MVO     R0,     TICK_HI
-        CLRR    R0
-        MVO     R0,     TICK_PAR
         JSR     R5,     LS_RING_INIT    ; all input rings back to idle
         ; watermark = R + d - 1
         MVI     RS_R_HI, R1
@@ -401,7 +399,13 @@ RS_REBASE:
 ; bonus: the image is now always serialized at the same fixed point in the
 ; pass, after the tick and its virtual dispatch have finished.
 ; ---------------------------------------------------------------------------
-RS_PEND_MAX     EQU     120             ; game ticks (~4 s at 30 Hz)
+; Auto Racing has no ball-dead: the race is continuous and the handler table
+; is static, so there is no phase to read off GAME_TBL.  Menu phases (bit 0
+; of AR_PHASE set, incl. $03 = race screen holding) are quiescent; during
+; live racing (phase 0) the honest options are a lap/crash boundary or
+; accepting the jump.  Until M8 pins a crash/lap marker the cap is kept
+; short: a small visible jump beats seconds of divergence at 20 Hz.
+RS_PEND_MAX     EQU     40              ; game ticks (~2 s at 20 Hz)
 
 RS_PENDING:
         PSHR    R5
@@ -417,13 +421,10 @@ RS_PENDING:
         MVI     RS_PTMO, R0
         INCR    R0
         MVO     R0,     RS_PTMO
-        ; ball dead?
-        MVI     GAME_TBL_HI, R0
-        CMPI    #BB_TBL_PREPITCH SHR 8, R0
-        BNEQ    @@rp_tmo
-        MVI     GAME_TBL_LO, R0
-        CMPI    #BB_TBL_PREPITCH AND $FF, R0
-        BEQ     @@rp_go
+        ; quiescent? (menu / race-screen-hold phases have bit 0 set)
+        MVI     AR_PHASE, R0
+        ANDI    #1,     R0
+        BNEQ    @@rp_go
 @@rp_tmo:
         MVI     RS_PTMO, R0
         CMPI    #RS_PEND_MAX, R0
@@ -431,7 +432,7 @@ RS_PENDING:
         MVII    #2,     R0              ; gave up: pushing mid-play
         B       @@rp_mark
 @@rp_go:
-        MVII    #1,     R0              ; ball dead: the swap will be invisible
+        MVII    #1,     R0              ; quiescent phase: swap is invisible
 @@rp_mark:
         MVO     R0,     RS_GATE
         MVI     RS_PTMO, R0
@@ -441,35 +442,23 @@ RS_PENDING:
         PULR    R7
 
 ; ---------------------------------------------------------------------------
-; RS_DISPLAY_RESET -- reassert the console's static display state from the
+; RS_DISPLAY_RESET -- reassert the static half of the display state from the
 ; cart header.
 ;
-; Baseball never touches the STIC or GRAM itself -- there is not one such
-; write in the whole disassembly.  The EXEC programs the colour stack,
-; border, scan delays and border extension ONCE at start-of-game from header
-; words $500D-$5013 (GRAM likewise, from the $5008 init sequence), and
-; nothing ever refreshes them.  That is exactly why a single stray write into
-; $0028-$002C survives for the rest of the game instead of being repainted.
-;
-; All seven cells are build-time constants, so rewriting them is a no-op on a
-; healthy console and a repair on a damaged one.  Called on every resync and
-; once every 64 game ticks, which bounds how long ANY display-state
-; corruption -- whatever its source -- can stay on screen.
-;
-; GRAM is deliberately NOT rebuilt here: the only EXEC entry that reloads it
-; (X_DO_GRAM_INIT, $1F2F) also repaints $0200-$02E6 from GROM and the EXEC
-; itself only ever calls it with interrupts disabled during boot.  GRAM is
-; static, so it can only be wrong if something corrupted it, and the framing
-; and bounds guards now stop that at the source.
+; Auto Racing is NOT Baseball here: the game scrolls the track, so the STIC
+; scroll delays $0030/$0031 are live game state, rewritten every tick by the
+; game's VBLANK ISR dance from cells $019E/$01A1 (which sit inside the CRC
+; range and image section 1).  Zeroing them here -- as the Baseball engine
+; did -- would fight the game every tick.  What IS static on this cart is
+; the border extension ($0032 from $500D = $03) and the colour-stack/border
+; cells $0028-$002C ($500F-$5013, all zero; unused in FG/BG mode but
+; harmless to reassert).  After a resync the game's own dance repaints the
+; scroll registers from the restored cells within one tick.
 ; ---------------------------------------------------------------------------
 RS_DISPLAY_RESET:
         PSHR    R5
-        CLRR    R0
-        MVII    #$0030, R4
-        MVO@    R0,     R4              ; $0030 horizontal delay = 0
-        MVO@    R0,     R4              ; $0031 vertical delay   = 0
         MVI     $500D,  R0
-        MVO@    R0,     R4              ; $0032 border extension
+        MVO     R0,     $0032           ; border extension
         MVII    #$500F, R4              ; header: CS0..CS3 then border colour
         MVII    #$0028, R5
         MVII    #5,     R2
@@ -504,7 +493,7 @@ RS_CLR_CRC:
 ; IMG_PUT -- write byte R0 to image position R1.  Preserves R3.
 ; ---------------------------------------------------------------------------
 RS_TAILTBL:
-        DECLE   RNG_LO, RNG_HI, AUX_ARMED, AUX_CNT
+        DECLE   RNG_LO, RNG_HI, SLOW_CNT, RS_SPARE
         DECLE   GAME_TBL_LO, GAME_TBL_HI
 
 IMG_GET:

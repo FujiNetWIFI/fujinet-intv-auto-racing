@@ -195,6 +195,40 @@ slot 0 → $5683, slot 2 → $5074, slots 4/6/8 → $5103; single install $503F.
   after it.  Keypad raw codes: rows $01/$02/$04/$08 (top->bottom), columns
   $80/$40/$20 (left->right); '1'=$81 '2'=$41 '8'=$44 '0'=$48 Enter=$28.
 
+## M7 finding: the race-restart-after-stall leak (2026-08-16)
+
+The one determinism leak this cart has shown, found when the shared-script
+det run started fuzzing keypad events during the race screen:
+
+- Reproducible: run A vs stall-injected run B stayed byte-identical through
+  tick 296 -- surviving four injected stalls including one mid-race -- and
+  diverged only at the fuzz-triggered RACE RESTART (~tick 297; keypad '1'
+  in phase 3 computed-jumps to the re-init at $51F2 via $5111-$511D).
+- Before the restart, the ONLY differing cells were CPU-stack dead slots
+  ($02F5/$02F6/$02FB/$02FD) and $030D (values 5 vs 1) -- a cell with no
+  static references anywhere, i.e. computed access; real-frame-timed,
+  stall-shifted.  After the restart, car state ($0172/$0173), scroll
+  integration ($019D/$019E/$01A0) and the racing-tick parity ($0192)
+  diverge permanently.
+- The restart path re-arms the EXEC music system ($1A61, track $A; race
+  init also plays track 5), whose state ($0125/$0126 countdown, $0143/$0144
+  position -- both visibly shifted by stalls) is real-frame-timed by
+  design.  Baseball kept music out of sim space safely because nothing fed
+  back; on this cart the restart moment consumes some of that state
+  (mechanism not fully pinned -- the $0172 restart-write comes from a
+  computed store the static dis does not show).
+- Mitigations in place: (a) automated fuzz masks decoded values to $3F
+  (disc-space chaos -- steering, settles) so det/rig runs never restart
+  mid-fuzz; menu/keypad paths are covered by the deterministic script.
+  (b) In real matches a restart-after-stall desync is caught by the CRC
+  exchange and repaired by the push, which the RS_PENDING gate (phase
+  bit 0 set = quiescent, and the restart IS phase 3) lands exactly at the
+  restart moment -- minimal visible jump, pre-race.
+- Proper fix to investigate at M8/M10: identify the computed reader of the
+  sound/stack-region state on the restart path (watch $030D and the
+  restart's writes), then either carry the cell in the image + CRC or
+  deterministically reset it at race init.
+
 ## Open risks
 
 1. VBLANK-dance/tick-boundary coherence (above, §2) — M5 det + M7 rig catch.
