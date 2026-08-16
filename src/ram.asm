@@ -28,6 +28,8 @@ TICK_HI         EQU     $8109
 SLF_LO          EQU     $810A   ; scripted-input PRNG state (spike c)
 SLF_HI          EQU     $810B
 FRM_CTR         EQU     $810C   ; frame counter for the stall injector
+SCR_IDX         EQU     $810D   ; demo-script row offset ($FF = done -> fuzz)
+SCR_CNT         EQU     $810E   ; ticks consumed in the current script row
 MB_DEV          EQU     $8114   ; mailbox transaction arguments
 MB_CMD          EQU     $8115
 MB_NPARAM       EQU     $8116

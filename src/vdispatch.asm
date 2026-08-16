@@ -73,9 +73,56 @@ VIRT_CAPTURE:
         MOVR    R5,     R7
     ENDI
     IF (SPIKE_REPLAY = 0) AND (SPIKE_SCRIPT <> 0)
+        ; Scripted demo first: complete the menus (fuzz alone parks in car
+        ; select forever -- the Baseball never-pitched coverage hole), drive
+        ; the race, then hand over to the fuzz.  Rows are real cell
+        ; sequences as the scan produces them: keypad release marks $C0|k,
+        ; disc settle = bit 6.
+        ANDI    #$FF,   R1              ; ring slot
+        MVI     SCR_IDX, R2
+        CMPI    #$FF,   R2
+        BEQ     @@vf_fz
+        MOVR    R2,     R4
+        ADDI    #SCRIPT_TBL+1, R4       ; row: nticks, Ldec, Rdec, Lkp, Rkp
+        MOVR    R1,     R3
+        ADDI    #LOC_RING, R3
+        MVI@    R4,     R0
+        MVO@    R0,     R3
+        MOVR    R1,     R3
+        ADDI    #RMT_RING, R3
+        MVI@    R4,     R0
+        MVO@    R0,     R3
+        MOVR    R1,     R3
+        ADDI    #LOC_KP, R3
+        MVI@    R4,     R0
+        MVO@    R0,     R3
+        MOVR    R1,     R3
+        ADDI    #RMT_KP, R3
+        MVI@    R4,     R0
+        MVO@    R0,     R3
+        MOVR    R2,     R4
+        ADDI    #SCRIPT_TBL, R4
+        MVI@    R4,     R0              ; nticks for this row
+        MVI     SCR_CNT, R3
+        INCR    R3
+        CMPR    R0,     R3
+        BLT     @@vf_st
+        CLRR    R3
+        ADDI    #5,     R2
+        MVO     R2,     SCR_IDX
+        MOVR    R2,     R4
+        ADDI    #SCRIPT_TBL, R4
+        MVI@    R4,     R0              ; peek next row; 0 = script done
+        TSTR    R0
+        BNEQ    @@vf_st
+        MVII    #$FF,   R0
+        MVO     R0,     SCR_IDX
+@@vf_st:
+        MVO     R3,     SCR_CNT
+        PULR    R7
+@@vf_fz:
         ; deterministic fuzz: advance the PRNG every 8th tick, write the
         ; held pair every tick (the rings must be filled per tick)
-        ANDI    #$FF,   R1              ; ring slot
         MVI     TICK_LO, R0
         ANDI    #7,     R0
         BNEQ    @@vf_hold
@@ -105,6 +152,32 @@ VIRT_CAPTURE:
         ADDI    #RMT_KP, R3
         MVO@    R0,     R3
         PULR    R7
+
+; Demo script: course 1, cars 1/2, both enters, then gas + steering pulses.
+; Digits are 1-based on the wire (the handler 0-indexes); enter = $B.
+SCRIPT_TBL:
+        DECLE   10, $40, $40, 0, 0      ; settle
+        DECLE   3,  $81, $40, 0, 0      ; L digit 1: course 1
+        DECLE   3,  $C1, $40, 0, 0
+        DECLE   3,  $8B, $40, 0, 0      ; L enter: accept course
+        DECLE   3,  $CB, $40, 0, 0
+        DECLE   3,  $81, $40, 0, 0      ; L digit 1: car 1
+        DECLE   3,  $C1, $40, 0, 0
+        DECLE   3,  $C1, $82, 0, 0      ; R digit 2: car 2
+        DECLE   3,  $C1, $C2, 0, 0
+        DECLE   3,  $8B, $C2, 0, 0      ; L enter
+        DECLE   3,  $CB, $C2, 0, 0
+        DECLE   3,  $CB, $8B, 0, 0      ; R enter -> race init
+        DECLE   10, $CB, $CB, 0, 0
+        DECLE   40, $CB, $CB, 1, 1      ; race: both hold action class 1
+        DECLE   2,  $04, $CB, 1, 1      ; L disc pulse
+        DECLE   2,  $44, $CB, 1, 1      ; settle mark
+        DECLE   40, $44, $CB, 1, 1
+        DECLE   2,  $44, $0C, 1, 1      ; R disc pulse
+        DECLE   2,  $44, $4C, 1, 1
+        DECLE   60, $44, $4C, 1, 2      ; R shifts to action class 2
+        DECLE   40, $44, $4C, 2, 2      ; L shifts too
+        DECLE   0                       ; done -> SLF fuzz from here
     ENDI
     IF (SPIKE_REPLAY = 0) AND (SPIKE_SCRIPT = 0)
         ; live pads
