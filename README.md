@@ -69,3 +69,18 @@ transition can consume real-frame sound-engine state, so under network
 jitter a start/crash/finish transition occasionally desyncs once and costs
 a sub-second resync freeze.  `spikes/NOTES.md` has the full analysis and
 the fix candidate (wrap the game's X_SFX_OK-gated sound calls).
+
+## FujiNet Lobby registration
+
+Production runs register this server as a room on the FujiNet Lobby
+(https://lobby.fujinet.online) so it shows up in the Intellivision Lobby
+client (`/view?platform=intv`):
+
+    server/run_production.sh        # relay on :9101, --lobby-enabled
+
+Room name = game name ("Auto Racing"), appkey 11, client ROM
+`TNFS://apps.irata.online/Intellivision/Games/Auto_Racing.rom` (upload the
+built .rom there when releasing).  The publisher re-POSTs every 5 minutes
+(the Lobby drops entries by stale lastping) and POSTs status "offline" on
+shutdown.  Local rigs never register: `--lobby-enabled` is opt-in and the
+rig targets force 127.0.0.1.  Contract test: `python3 tools/test_lobby_pub.py`.
